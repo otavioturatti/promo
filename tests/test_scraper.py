@@ -120,3 +120,50 @@ def test_register_success_zera_apenas_o_nicho():
     scraper._register_success("geral")
     assert scraper._consecutive_empty["geral"] == 0
     assert scraper._consecutive_empty["carros"] == 1  # carros intacto
+
+
+# ── Verificação de conta do Mercado Livre (desde ~22/11/2026) ──────────────────────────────────────────────
+# A página de ofertas, aberta sem login, redireciona para /gz/account-verification (200, sem nenhum card).
+
+class _Resp:
+    def __init__(self, url, text="<html></html>", status=200):
+        self.url, self.text, self.status_code = url, text, status
+        self.content = text.encode()
+
+    def raise_for_status(self):
+        pass
+
+
+def _fake_get(capturados, resp):
+    def get(url, headers=None, timeout=None):
+        capturados.append(headers or {})
+        return resp
+    return get
+
+
+def test_busca_manda_os_cookies_da_sessao_do_ml(monkeypatch):
+    capturados = []
+    monkeypatch.setattr(scraper, "ML_COOKIES", "ssid=abc; orguseridp=1")
+    monkeypatch.setattr(scraper.requests, "get", _fake_get(capturados, _Resp("https://www.mercadolivre.com.br/ofertas")))
+    scraper._scrape_page("https://www.mercadolivre.com.br/ofertas?category=MLB1", OpLogger("scraper"), 30)
+    assert capturados[0]["cookie"] == "ssid=abc; orguseridp=1"
+    assert capturados[0]["User-Agent"] == scraper.HEADERS["User-Agent"]
+
+
+def test_busca_sem_cookies_nao_manda_cabecalho_vazio(monkeypatch):
+    capturados = []
+    monkeypatch.setattr(scraper, "ML_COOKIES", "")
+    monkeypatch.setattr(scraper.requests, "get", _fake_get(capturados, _Resp("https://www.mercadolivre.com.br/ofertas")))
+    scraper._scrape_page("https://www.mercadolivre.com.br/ofertas?category=MLB1", OpLogger("scraper"), 30)
+    assert "cookie" not in capturados[0]
+
+
+def test_tela_de_verificacao_de_conta_vira_erro_claro(monkeypatch):
+    registros = []
+    log = OpLogger("scraper")
+    monkeypatch.setattr(log, "error", lambda stage, msg, **kw: registros.append((stage, msg)))
+    monkeypatch.setattr(scraper, "ML_COOKIES", "")
+    parede = _Resp("https://www.mercadolivre.com.br/gz/account-verification?go=https%3A%2F%2Fwww.mercadolivre.com.br%2Fofertas")
+    monkeypatch.setattr(scraper.requests, "get", _fake_get([], parede))
+    assert scraper._scrape_page("https://www.mercadolivre.com.br/ofertas?category=MLB1", log, 30) == ([], 0)
+    assert any("verificação de conta" in msg and "ML_COOKIES" in msg for _, msg in registros)

@@ -6,7 +6,7 @@ from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 import requests
 from bs4 import BeautifulSoup
 
-from app.config import Niche
+from app.config import ML_COOKIES, Niche
 from app.database import get_active_categories, upsert_products_batch
 from app.logger import OpLogger
 from app.whatsapp import send_alert
@@ -137,12 +137,21 @@ def _scrape_page(url: str, log: OpLogger, min_discount: int) -> tuple[list[dict]
     # ── HTTP GET ────────────────────────────────────────────
     with log.timed() as t:
         try:
-            resp = requests.get(url, headers=HEADERS, timeout=30)
+            # Desde ~22/11/2026 o ML manda quem abre /ofertas sem login para /gz/account-verification:
+            # a busca vai com os mesmos cookies da sessão que já geram os links de afiliado.
+            headers = {**HEADERS, "cookie": ML_COOKIES} if ML_COOKIES else HEADERS
+            resp = requests.get(url, headers=headers, timeout=30)
             resp.raise_for_status()
         except requests.RequestException as e:
             log.error("http", f"GET {url} → FALHA: {e}", exc=e,
                       url=url)
             return [], 0
+
+    if "account-verification" in str(getattr(resp, "url", "")):
+        log.error("http", "Mercado Livre pediu verificação de conta em vez das ofertas: "
+                  "atualize ML_COOKIES e ML_CSRF_TOKEN no EasyPanel (cookies vencidos ou ausentes)",
+                  url=url, final_url=str(resp.url))
+        return [], 0
 
     log.info("http", f"GET {url} → {resp.status_code}",
              duration_ms=t.ms, url=url, status=resp.status_code,
