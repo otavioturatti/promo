@@ -167,3 +167,17 @@ def test_tela_de_verificacao_de_conta_vira_erro_claro(monkeypatch):
     monkeypatch.setattr(scraper.requests, "get", _fake_get([], parede))
     assert scraper._scrape_page("https://www.mercadolivre.com.br/ofertas?category=MLB1", log, 30) == ([], 0)
     assert any("verificação de conta" in msg and "ML_COOKIES" in msg for _, msg in registros)
+
+
+def test_pagina_sem_nenhuma_oferta_registra_titulo_e_endereco(monkeypatch):
+    avisos = []
+    log = OpLogger("scraper")
+    monkeypatch.setattr(log, "warning", lambda stage, msg, **kw: avisos.append((stage, msg, kw)))
+    monkeypatch.setattr(scraper, "ML_COOKIES", "ssid=abc")
+    pagina = _Resp("https://www.mercadolivre.com.br/ofertas?category=MLB1",
+                   "<html><head><title>Ofertas do dia | Mercado Livre</title></head><body><div class='x'></div></body></html>")
+    monkeypatch.setattr(scraper.requests, "get", _fake_get([], pagina))
+    assert scraper._scrape_page("https://www.mercadolivre.com.br/ofertas?category=MLB1", log, 30) == ([], 0)
+    [(stage, msg, kw)] = [a for a in avisos if a[0] == "parse"]
+    assert "Ofertas do dia | Mercado Livre" in msg
+    assert kw["final_url"] == "https://www.mercadolivre.com.br/ofertas?category=MLB1"

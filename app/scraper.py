@@ -174,6 +174,14 @@ def _scrape_page(url: str, log: OpLogger, min_discount: int) -> tuple[list[dict]
              names=len(names), images=len(images),
              prices=len(price_els), links=len(links))
 
+    if not anchors:
+        # Página sem nenhum card: registra o que veio, para saber se é outra tela do ML ou HTML novo.
+        titulo = soup.title.get_text(strip=True) if soup.title else ""
+        marcas = [m for m in ("poly-card", "andes-card", "ui-search", "captcha", "login", "account-verification",
+                              "registration", "nav-header") if m in resp.text]
+        log.warning("parse", f"Página sem nenhuma oferta: título '{titulo[:80]}' em {resp.url}",
+                    final_url=str(resp.url), title=titulo[:200], marcas=marcas)
+
     # ── Montar produtos ────────────────────────────────────
     products = []
     skipped = {"empty": 0, "click1": 0, "price_parse": 0, "low_discount": 0,
